@@ -61,6 +61,7 @@ import TokenUnit from './TokenUnit.js'
 import * as kcore from './libraries/kcore.js'
 import WalletCredentialException from './exception/WalletCredentialException.js'
 import { ml_kem768 as MlKEM768, ml_kem1024 as MlKEM1024 } from '@noble/post-quantum/ml-kem.js'
+import * as mldsa from './libraries/mldsa.js'
 
 const ML_KEM_PARAMS = {
   1024: { set: 1024, kem: MlKEM1024, pkBytes: 1568, skBytes: 3168, ctBytes: 1568 },
@@ -72,6 +73,9 @@ const DEFAULT_ML_KEM_PARAMETER_SET = 1024
 const OTS_VERSIONS = [1, 2]
 const DEFAULT_OTS_VERSION = 1
 const OTS_V2_DOMAIN_TAG = 'KnishIO-OTS-v2'
+// ML-DSA-87 seed = SHAKE256(ML_DSA_SEED_DOMAIN_TAG + key), 32 bytes (docs/ML_DSA_SPECIFICATION.md).
+// The tag keeps the seed from being a prefix of the ML-KEM seed SHAKE256(key, 64 bytes).
+const ML_DSA_SEED_DOMAIN_TAG = 'KnishIO-ML-DSA-87|'
 
 /**
  * Validates an OTS version and returns it as a number.
@@ -441,6 +445,60 @@ export default class Wallet {
     }
     this.pubkey = derived.pubkey
     this.privkey = derived.privkey
+  }
+
+  /**
+   * The wallet's ML-DSA-87 seed, derived on each call and never stored; null without a key.
+   * Callers wipe it after use.
+   *
+   * @return {Uint8Array|null}
+   */
+  _deriveMlDsaSeed () {
+    if (!this.key) {
+      return null
+    }
+    const seedHex = generateSecret(ML_DSA_SEED_DOMAIN_TAG + this.key, 64) // 64 hex chars = 32 bytes
+    const seed = new Uint8Array(32)
+    for (let i = 0; i < 32; i++) {
+      seed[i] = parseInt(seedHex.substr(i * 2, 2), 16)
+    }
+    return seed
+  }
+
+  /**
+   * The wallet's ML-DSA-87 public key (2592 bytes, base64), or null when the wallet holds no key.
+   *
+   * @return {string|null}
+   */
+  getMlDsaPublicKey () {
+    const seed = this._deriveMlDsaSeed()
+    if (!seed) {
+      return null
+    }
+    try {
+      return this.serializeKey(mldsa.publicKeyFromSeed(seed))
+    } finally {
+      seed.fill(0)
+    }
+  }
+
+  /**
+   * Hedged ML-DSA-87 signature (4627 bytes, empty context) of `message` under the wallet's key.
+   *
+   * @param {Uint8Array} message
+   * @return {Uint8Array}
+   * @throws {Error} when the wallet holds no key
+   */
+  signMlDsa (message) {
+    const seed = this._deriveMlDsaSeed()
+    if (!seed) {
+      throw new Error('KnishIO: ML-DSA signing needs a wallet with a key (created from a secret).')
+    }
+    try {
+      return mldsa.sign(seed, message)
+    } finally {
+      seed.fill(0)
+    }
   }
 
   serializeKey (key) {

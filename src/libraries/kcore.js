@@ -48,7 +48,7 @@ License: https://github.com/WishKnish/KnishIO-Client-JS/blob/master/LICENSE
 
 /**
  * Optional kcore backend (KnishIO-Crypto-Core through @wishknish/knishio-kcore) for the WOTS+
- * hot paths and ML-KEM.
+ * hot paths, ML-KEM and ML-DSA-87.
  *
  * The package is an optionalDependency of this SDK, so npm installs it where it can and the SDK
  * still works where it cannot (or in browsers). Every function returns `null` when kcore is off,
@@ -74,6 +74,8 @@ const MLKEM_SIZES = {
 }
 const SEED_BYTES = 64
 const COINS_BYTES = 32
+const MLDSA87_SIZES = { seed: 32, pk: 2592, sk: 4896, sig: 4627, rnd: 32 }
+const MLDSA87_CONTEXT_MAX_BYTES = 255
 
 export class KcoreUnavailable extends Error {
   constructor (message) {
@@ -288,6 +290,88 @@ export function mlkemDecaps (set, cipherText, secretKey) {
   }
   try {
     return lib.mlkemDecaps(set, cipherText, secretKey)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * True when the loaded binding has ML-DSA-87 (kcore 0.3.0 or later).
+ */
+function hasMlDsa () {
+  return ensure() && typeof lib.mldsa87Keypair === 'function'
+}
+
+/**
+ * Null when kcore is unavailable, predates 0.3.0 (no `mldsa87Keypair`) or the seed is not 32 bytes.
+ *
+ * @param {Uint8Array} seed - 32 bytes
+ * @return {{publicKey: Uint8Array, secretKey: Uint8Array}|null}
+ */
+export function mldsa87Keypair (seed) {
+  if (!hasMlDsa() || !isBytes(seed, MLDSA87_SIZES.seed)) {
+    return null
+  }
+  try {
+    return lib.mldsa87Keypair(seed)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * True for a context the FIPS 204 external interface accepts: a Uint8Array of at most 255 bytes.
+ */
+function isContext (context) {
+  return context instanceof Uint8Array && context.length <= MLDSA87_CONTEXT_MAX_BYTES
+}
+
+/**
+ * Pure ML-DSA-87 signature. `rnd` null draws 32 fresh random bytes (hedged signing, the SDK
+ * default) and wipes them afterwards; 32 zero bytes give the FIPS 204 deterministic variant.
+ * `context` null means the empty context.
+ *
+ * @param {Uint8Array} secretKey - 4896 bytes
+ * @param {Uint8Array} message
+ * @param {Uint8Array|null} rnd - 32 bytes or null
+ * @param {Uint8Array|null} context - 0 to 255 bytes or null
+ * @return {Uint8Array|null} the 4627-byte signature; null when kcore cannot answer (unavailable,
+ *   no ML-DSA, wrong lengths, context over 255 bytes)
+ */
+export function mldsa87Sign (secretKey, message, rnd = null, context = null) {
+  const ctx = context ?? new Uint8Array(0)
+  if (!hasMlDsa() || !isBytes(secretKey, MLDSA87_SIZES.sk) || !(message instanceof Uint8Array) || !isContext(ctx)) {
+    return null
+  }
+  if (rnd !== null && !isBytes(rnd, MLDSA87_SIZES.rnd)) {
+    return null
+  }
+  const fresh = rnd === null ? globalThis.crypto.getRandomValues(new Uint8Array(MLDSA87_SIZES.rnd)) : null
+  try {
+    return lib.mldsa87Sign(secretKey, message, fresh ?? rnd, ctx)
+  } catch {
+    return null
+  } finally {
+    fresh?.fill(0)
+  }
+}
+
+/**
+ * @param {Uint8Array} publicKey - 2592 bytes
+ * @param {Uint8Array} message
+ * @param {Uint8Array} signature - 4627 bytes
+ * @param {Uint8Array|null} context - 0 to 255 bytes or null (empty)
+ * @return {boolean|null} null when kcore cannot answer (unavailable, no ML-DSA, wrong lengths,
+ *   context over 255 bytes)
+ */
+export function mldsa87Verify (publicKey, message, signature, context = null) {
+  const ctx = context ?? new Uint8Array(0)
+  if (!hasMlDsa() || !isBytes(publicKey, MLDSA87_SIZES.pk) || !(message instanceof Uint8Array) ||
+    !isBytes(signature, MLDSA87_SIZES.sig) || !isContext(ctx)) {
+    return null
+  }
+  try {
+    return lib.mldsa87Verify(publicKey, message, signature, ctx)
   } catch {
     return null
   }

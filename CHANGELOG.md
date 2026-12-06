@@ -15,6 +15,21 @@ detail, the entry says so instead of guessing.
 
 ## [Unreleased]
 
+### Added
+
+- ML-DSA-87 (FIPS 204, pure variant, external interface): `mldsa87PublicKeyFromSeed(seed)`,
+  `mldsa87Sign(seed, message, context?)` (hedged), `mldsa87SignDeterministic(seed, message, context?)`
+  (FIPS 204 deterministic variant) and `mldsa87Verify(publicKey, message, signature, context?)`, with
+  the 32-byte seed as the private key and an optional context string of up to 255 bytes; a longer
+  context makes signing throw `TypeError` and verification return false. Per-wallet
+  `getMlDsaPublicKey()` (base64) and `signMlDsa(message)` (hedged, empty context; experimental, not a
+  protocol commitment) derive their seed as `generateSecret("KnishIO-ML-DSA-87|" + key, 64)`
+  (docs/ML_DSA_SPECIFICATION.md). kcore runs them when a kcore 0.3.0+ binding is loaded (the declared
+  `^0.2.0` range does not install one yet; use `KNISHIO_KCORE_MODULE`); otherwise
+  `@noble/post-quantum`. `bin/mldsa-cli.mjs` exposes them for the cross-SDK ML-DSA
+  matrix. Nothing is computed in the constructor and no ML-DSA key is stored or serialized. No
+  molecule, signature-scheme or wire format changes.
+
 ## [1.7.1] — 2026-11-13
 
 ### Fixed

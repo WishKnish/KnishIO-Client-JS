@@ -172,6 +172,13 @@ import {
 } from './libraries/crypto.js'
 
 import {
+  publicKeyFromSeed as mldsa87PublicKeyFromSeed,
+  sign as mldsa87Sign,
+  signDeterministic as mldsa87SignDeterministic,
+  verify as mldsa87Verify
+} from './libraries/mldsa.js'
+
+import {
   chunkArray,
   deepCloning,
   diff,
@@ -319,6 +326,10 @@ export {
   generateBundleHash,
   generateBatchId,
   shake256,
+  mldsa87PublicKeyFromSeed,
+  mldsa87Sign,
+  mldsa87SignDeterministic,
+  mldsa87Verify,
 
   // Array utilities
   chunkArray,
