@@ -35,16 +35,39 @@
         "node_modules/glob",
         "node_modules/test-exclude/node_modules/glob"
       ],
-      "reason": "Dev-only, via jest (@jest/reporters, jest-config, jest-runtime, test-exclude): glob 13.0.6 and 10.5.0; the fix is 14.0.2 with no 10.x/13.x backport, and npm's only offered fix is a breaking jest downgrade. jest never passes an AbortSignal timeout to glob over attacker-controlled trees.",
+      "reason": "Dev-only, via jest's coverage chain: test-exclude 7.0.2 pins glob ^10.4.1 (10.5.0); the fix is 13.0.7 / 14.0.2 with no 10.x backport. npm audit reports every glob install under one finding, so node_modules/glob (13.0.7, not affected) stays listed. jest never passes an AbortSignal timeout to glob over attacker-controlled trees.",
       "revisitBy": "2027-01-31"
     },
     {
-      "advisory": "GHSA-gcqx-w48m-w2h4",
-      "package": "deepmerge",
+      "advisory": "GHSA-qxr8-q827-836c",
+      "package": "glob",
       "paths": [
-        "node_modules/deepmerge"
+        "node_modules/glob",
+        "node_modules/test-exclude/node_modules/glob"
       ],
-      "reason": "Dev-only, via jest-config: deepmerge 4.3.1 (latest 4.x, affected range >=4.2.0 <=4.3.1, no fixed release); npm's only offered fix is a breaking jest downgrade. jest merges the repository's own static config objects, never untrusted JSON.",
+      "reason": "Dev-only, via jest 30.5.2 (@jest/reporters, jest-config, jest-runtime pin glob ^13.0.6 -> 13.0.7); the fix is 14.0.6 with no 13.x backport, and jest's latest release does not accept glob 14. The ignore patterns are the repository's own static jest configuration, not attacker input.",
+      "revisitBy": "2027-01-31"
+    },
+    {
+      "advisory": "GHSA-c6wh-w8c3-cv3g",
+      "package": "glob",
+      "paths": [
+        "node_modules/glob",
+        "node_modules/test-exclude/node_modules/glob"
+      ],
+      "reason": "Dev-only, via jest 30.5.2 (glob ^13.0.6 -> 13.0.7) and test-exclude 7.0.2 (glob ^10.4.1 -> 10.5.0); the fix is 14.0.6 with no 13.x or 10.x backport. Needs braces in the root/cwd path together with an absolute ignore pattern; jest runs in the repository checkout with its own static ignore list.",
+      "revisitBy": "2027-01-31"
+    },
+    {
+      "advisory": "GHSA-c859-jr93-m5j4",
+      "package": "minimatch",
+      "paths": [
+        "node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch",
+        "node_modules/glob/node_modules/minimatch",
+        "node_modules/test-exclude/node_modules/glob/node_modules/minimatch",
+        "node_modules/test-exclude/node_modules/minimatch"
+      ],
+      "reason": "Dev-only. glob 13.0.7 and test-exclude 7.0.2 pin minimatch ^10.2.2 (10.2.6) and glob 10.5.0 pins ^9.0.4 (9.0.9); the fix is 11.0.8 with no 9.x/10.x backport. Affects minimatch.escape() only; jest's globs are fixed repository patterns, not attacker input.",
       "revisitBy": "2027-01-31"
     }
   ]
