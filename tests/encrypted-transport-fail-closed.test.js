@@ -18,6 +18,8 @@
 import { describe, test, expect, jest, afterEach } from '@jest/globals'
 import UrqlClientWrapper from '../src/libraries/urql/UrqlClientWrapper'
 import Wallet from '../src/Wallet'
+import KnishIOClient from '../src/KnishIOClient'
+import AuthToken from '../src/AuthToken'
 
 const testUri = 'https://test.local/graphql'
 const SECRET = 'a1b2c3d4e5f6'.repeat(8)
@@ -160,5 +162,69 @@ describe('the reply to an encrypted request', () => {
     const response = await keyedWrapper().query({ query: BALANCE_QUERY, variables: {} })
 
     expect(networkErrorMessage(response)).toBe('CipherHash: reply is not valid JSON')
+  })
+})
+
+/**
+ * A pinned validator key fingerprint (lowercase hex SHA-256 of the raw ML-KEM key) refuses a
+ * sign-in whose validator key does not match it, before the key reaches the transport.
+ */
+describe('the validator key pin', () => {
+  // 1,568 bytes of 0x01 and its fingerprint; 0x02 bytes give the wrong fingerprint
+  const KEY = Buffer.alloc(1568, 0x01).toString('base64')
+  const OTHER_KEY = Buffer.alloc(1568, 0x02).toString('base64')
+  const FINGERPRINT = '2580b8f4d43523776340a2895a99bcb943f42f6aa46ff7d35692ac7b2113aa8a'
+  const WRONG_FINGERPRINT = '804da2290fddcb44d163679b0f6f64eeff2b1fc47d44778075fbd3b4c85f178e'
+
+  /** A client whose transport the test can inspect directly. */
+  function pinnedClient (validatorKeyFingerprint) {
+    const wrapper = new UrqlClientWrapper({ serverUri: testUri, encrypt: true })
+    const client = new KnishIOClient({ uri: testUri, client: wrapper, validatorKeyFingerprint })
+    return { client, wrapper }
+  }
+
+  const token = pubkey => AuthToken.create({ token: 'T', expiresAt: null, encrypt: true, pubkey }, null)
+
+  test('(a) a matching pin stores the key', () => {
+    const { client, wrapper } = pinnedClient(FINGERPRINT.toUpperCase())
+
+    client.setAuthToken(token(KEY))
+
+    expect(wrapper.getPubKey()).toBe(KEY)
+    expect(client.getAuthToken().getPubkey()).toBe(KEY)
+  })
+
+  test('(b) a mismatch throws and leaves no key stored', () => {
+    const { client, wrapper } = pinnedClient(WRONG_FINGERPRINT)
+
+    expect(() => client.setAuthToken(token(KEY))).toThrow('Validator ML-KEM key does not match the pinned fingerprint')
+    expect(wrapper.getPubKey()).toBeNull()
+    expect(client.getAuthToken()).toBeUndefined()
+  })
+
+  test('(b) a key that is not strict base64 is a mismatch', () => {
+    const { client, wrapper } = pinnedClient(FINGERPRINT)
+
+    expect(() => client.setAuthToken(token(`${ KEY }\n`))).toThrow('Validator ML-KEM key does not match the pinned fingerprint')
+    expect(wrapper.getPubKey()).toBeNull()
+  })
+
+  test('(c) no pin stores any key', () => {
+    const { client, wrapper } = pinnedClient(null)
+
+    client.setAuthToken(token(OTHER_KEY))
+
+    expect(wrapper.getPubKey()).toBe(OTHER_KEY)
+  })
+
+  test('(d) a pin with an absent key throws', () => {
+    const { client, wrapper } = pinnedClient(FINGERPRINT)
+
+    expect(() => client.setAuthToken(token(null))).toThrow('Validator sent no ML-KEM key; a fingerprint is pinned')
+    expect(wrapper.getPubKey()).toBeNull()
+  })
+
+  test('(e) a 63-character fingerprint throws at configuration', () => {
+    expect(() => pinnedClient(FINGERPRINT.slice(1))).toThrow('validatorKeyFingerprint must be 64 hex characters')
   })
 })

@@ -53,6 +53,8 @@ import {
   generateBundleHash,
   generateSecret
 } from './libraries/crypto.js'
+import { base64ToHex } from './libraries/strings.js'
+import JsSHA from 'jssha'
 import Molecule from './Molecule.js'
 import Wallet from './Wallet.js'
 import NegativeAmountException from './exception/NegativeAmountException.js'
@@ -105,6 +107,9 @@ import MutationWithdrawBufferToken from './mutation/MutationWithdrawBufferToken.
 import { Thumbmark } from '@thumbmarkjs/thumbmarkjs'
 import UrqlClientWrapper from './libraries/urql/UrqlClientWrapper.js'
 
+// Standard base64 with canonical padding; the validator's ML-KEM key is decoded strictly
+const STRICT_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+
 /**
  * Base client class providing a powerful but user-friendly wrapper
  * around complex Knish.IO ledger transactions.
@@ -121,6 +126,9 @@ export default class KnishIOClient {
    * @param {boolean} logging
    * @param {number} mlKemParameterSet - 1024 (default) or 768
    * @param {number} otsVersion - OTS version of the keys this client creates: 2 (default) or 1
+   * @param {string|null} validatorKeyFingerprint - lowercase hex SHA-256 of the validator's ML-KEM public key;
+   *   when set, a sign-in whose validator key does not match it is refused
+   * @param {boolean} allowPlaintextSubscriptions - allow (unencrypted) subscriptions while encryption is on
    */
   constructor ({
     uri,
@@ -132,7 +140,9 @@ export default class KnishIOClient {
     defaultRequestPolicy = null,
     secretStorage = null,
     mlKemParameterSet = 1024,
-    otsVersion = 2
+    otsVersion = 2,
+    validatorKeyFingerprint = null,
+    allowPlaintextSubscriptions = false
   }) {
     this.initialize({
       uri,
@@ -144,7 +154,9 @@ export default class KnishIOClient {
       defaultRequestPolicy,
       secretStorage,
       mlKemParameterSet,
-      otsVersion
+      otsVersion,
+      validatorKeyFingerprint,
+      allowPlaintextSubscriptions
     })
   }
 
@@ -157,6 +169,8 @@ export default class KnishIOClient {
    * @param {UrqlClientWrapper|null} client
    * @param {number} serverSdkVersion
    * @param {boolean} logging
+   * @param {string|null} validatorKeyFingerprint
+   * @param {boolean} allowPlaintextSubscriptions
    */
   initialize ({
     uri,
@@ -168,8 +182,14 @@ export default class KnishIOClient {
     defaultRequestPolicy = null,
     secretStorage = null,
     mlKemParameterSet = 1024,
-    otsVersion = 2
+    otsVersion = 2,
+    validatorKeyFingerprint = null,
+    allowPlaintextSubscriptions = false
   }) {
+    if (validatorKeyFingerprint != null && (typeof validatorKeyFingerprint !== 'string' || !/^[0-9a-fA-F]{64}$/.test(validatorKeyFingerprint))) {
+      throw new CodeException('validatorKeyFingerprint must be 64 hex characters')
+    }
+
     this.reset()
 
     this.$__secretStorage = secretStorage
@@ -180,6 +200,7 @@ export default class KnishIOClient {
     this.$__defaultRequestPolicy = defaultRequestPolicy
     this.setMlKemParameterSet(mlKemParameterSet)
     this.setOtsVersion(otsVersion)
+    this.$__validatorKeyFingerprint = validatorKeyFingerprint != null ? validatorKeyFingerprint.toLowerCase() : null
     this.$__authTokenObjects = {}
     this.$__authInProcess = false
     this.abortControllers = new Map()
@@ -205,7 +226,8 @@ export default class KnishIOClient {
         },
         ...socket || {}
       },
-      serverUri: this.getRandomUri()
+      serverUri: this.getRandomUri(),
+      allowPlaintextSubscriptions
     })
 
     this.$__serverSdkVersion = serverSdkVersion
@@ -448,10 +470,45 @@ export default class KnishIOClient {
         })
       } else {
         // Use stored authorization data
-        this.$__client.setAuthData(authTokenObject.getAuthData())
+        this.$__applyAuthData(authTokenObject.getAuthData())
       }
     }
     return this.$__client
+  }
+
+  /**
+   * Refuses a validator ML-KEM key that does not match the pinned fingerprint. Without a pinned
+   * fingerprint every key is accepted.
+   *
+   * @param {string|null} pubkey - base64 validator ML-KEM public key from the AccessToken reply
+   */
+  $__checkValidatorKey (pubkey) {
+    const pinned = this.$__validatorKeyFingerprint
+    if (!pinned) {
+      return
+    }
+    if (!pubkey) {
+      throw new CodeException('Validator sent no ML-KEM key; a fingerprint is pinned')
+    }
+    let fingerprint = null
+    if (typeof pubkey === 'string' && STRICT_BASE64.test(pubkey)) {
+      const sha = new JsSHA('SHA-256', 'HEX')
+      sha.update(base64ToHex(pubkey))
+      fingerprint = sha.getHash('HEX')
+    }
+    if (fingerprint !== pinned) {
+      throw new CodeException('Validator ML-KEM key does not match the pinned fingerprint')
+    }
+  }
+
+  /**
+   * Hands auth data to the GraphQL client once its validator key passes the pin check
+   *
+   * @param {{token: string, pubkey: string|null, wallet: Wallet}} authData
+   */
+  $__applyAuthData (authData) {
+    this.$__checkValidatorKey(authData.pubkey)
+    this.$__client.setAuthData(authData)
   }
 
   /**
@@ -2769,11 +2826,15 @@ export default class KnishIOClient {
       return
     }
 
+    // Refuse a validator key that does not match the pinned fingerprint before the token is stored
+    const authData = authToken.getAuthData()
+    this.$__checkValidatorKey(authData.pubkey)
+
     // Save auth token object to global list
     this.$__authTokenObjects[this.getUri()] = authToken
 
     // Set auth data to GraphQL client
-    this.client().setAuthData(authToken.getAuthData())
+    this.client().setAuthData(authData)
 
     // Save a full auth token object with expireAt key
     this.$__authToken = authToken

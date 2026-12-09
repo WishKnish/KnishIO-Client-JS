@@ -28,7 +28,7 @@ function parseOperation (query) {
 }
 
 class UrqlClientWrapper {
-  constructor ({ serverUri, socket = null, encrypt = false }) {
+  constructor ({ serverUri, socket = null, encrypt = false, allowPlaintextSubscriptions = false }) {
     this.$__client = this.createUrqlClient({ serverUri, socket, encrypt })
     this.$__authToken = ''
     this.$__pubkey = null
@@ -36,6 +36,9 @@ class UrqlClientWrapper {
     this.serverUri = serverUri
     this.soketi = socket
     this.cipherLink = !!encrypt
+    // Subscriptions travel over the socket unencrypted; while encryption is on they are refused
+    // unless the caller opts in
+    this.$__allowPlaintextSubscriptions = !!allowPlaintextSubscriptions
     this.$__subscriptionManager = new Map()
   }
 
@@ -247,6 +250,10 @@ class UrqlClientWrapper {
   }
 
   subscribe (request, closure) {
+    if (this.cipherLink && !this.$__allowPlaintextSubscriptions) {
+      throw new CodeException('Subscriptions are not encrypted; refused while encryption is on (set allowPlaintextSubscriptions to allow)')
+    }
+
     const { query, variables, operationName } = request
 
     // F-22 fix: wonka v3 — `subscribe` is a function applied via pipe, not a

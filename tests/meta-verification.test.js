@@ -230,6 +230,35 @@ describe('Meta Query Tamper Verification', () => {
       expect(result.verified).toBe(false)
       expect(result.error).toBeTruthy()
     })
+
+    test('verifies with the served molecule\'s own signer address as the expected signer', () => {
+      const data = servedFixture.v2
+      const result = CheckMolecule.verifyFromServerData(data, { expectedSignerAddress: data.atoms[0].walletAddress })
+
+      expect(result.error).toBeNull()
+      expect(result.verified).toBe(true)
+    })
+
+    test('returns verified:false when the signer is not the expected address', () => {
+      const data = servedFixture.v2
+      const address = data.atoms[0].walletAddress
+      const other = `${ address.slice(0, -1) }${ address.endsWith('0') ? '1' : '0' }`
+
+      const result = CheckMolecule.verifyFromServerData(data, { expectedSignerAddress: other })
+
+      expect(result.verified).toBe(false)
+      expect(result.error).toBe('Signer address does not match the expected address')
+      expect(result.molecularHash).toBe(data.molecularHash)
+    })
+
+    test('without an expected signer the result is unchanged', () => {
+      expect(CheckMolecule.verifyFromServerData(servedFixture.v2, {})).toEqual(CheckMolecule.verifyFromServerData(servedFixture.v2))
+      expect(CheckMolecule.verifyFromServerData(servedFixture.v2)).toEqual({
+        molecularHash: servedFixture.v2.molecularHash,
+        verified: true,
+        error: null
+      })
+    })
   })
 })
 

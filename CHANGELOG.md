@@ -15,6 +15,23 @@ detail, the entry says so instead of guessing.
 
 ## [Unreleased]
 
+### Added
+
+- Validator key pin: the `KnishIOClient` option `validatorKeyFingerprint` (64 hex characters,
+  the lowercase hex SHA-256 of the validator's raw ML-KEM public key, as the validator computes
+  its `kem_fingerprint`). With it set, a sign-in or stored token whose validator key is absent,
+  not strict base64 or of another fingerprint throws `CodeException` and nothing is stored. Unset,
+  any key is accepted as before.
+- `CheckMolecule.verifyFromServerData(moleculeData, { expectedSignerAddress })`: verifies only if
+  the signing wallet address (`atoms[0].walletAddress`, the address the signature binds) equals the
+  expected one. The molecule's bundle is not signed, so it is not an option.
+
+### Changed
+
+- Subscriptions are refused while encryption is on: they travel over the WebSocket without the
+  CipherHash envelope. `UrqlClientWrapper.subscribe` throws `CodeException` unless the client is
+  built with `allowPlaintextSubscriptions: true`. Clients without encryption are unaffected.
+
 ## [1.8.0] — 2026-12-07
 
 ### Added

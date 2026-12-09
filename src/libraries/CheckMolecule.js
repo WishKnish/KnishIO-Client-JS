@@ -780,12 +780,25 @@ export default class CheckMolecule {
    * Returns an object with verification result and any error details.
    *
    * @param {object} moleculeData - Server molecule data (same format as fromServerData)
+   * @param {object} [options]
+   * @param {string|null} [options.expectedSignerAddress] - when set, the molecule verifies only if
+   *   its signing wallet address (atoms[0].walletAddress, the address the signature binds) equals it.
+   *   The molecule's bundle is not signed, so it is not an option.
    * @return {{ molecularHash: string, verified: boolean, error: string|null }}
    */
-  static verifyFromServerData (moleculeData) {
+  static verifyFromServerData (moleculeData, { expectedSignerAddress = null } = {}) {
     const verify = data => {
       try {
-        new CheckMolecule(CheckMolecule.fromServerData(data)).verify()
+        const molecule = CheckMolecule.fromServerData(data)
+        new CheckMolecule(molecule).verify()
+        if (expectedSignerAddress != null &&
+          String(expectedSignerAddress).toLowerCase() !== String(molecule.atoms[0].walletAddress).toLowerCase()) {
+          return {
+            molecularHash: moleculeData.molecularHash,
+            verified: false,
+            error: 'Signer address does not match the expected address'
+          }
+        }
         return { molecularHash: moleculeData.molecularHash, verified: true, error: null }
       } catch (error) {
         return {
