@@ -45,6 +45,8 @@ detail, the entry says so instead of guessing.
 
 ### Changed
 
+- Node.js 22.12 or newer is required (`engines.node >=22.12.0`); Node.js 20 reached end of life
+  on 2026-04-30. Subscriptions need the built-in `WebSocket`, which Node.js 20 has switched off.
 - Writes of one identity run one after another within a process, across cells and clients; other
   identities are not held up. Overlapping writes used to sign from the same position, so that one
   of them was rejected.

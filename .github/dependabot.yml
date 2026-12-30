@@ -54,8 +54,9 @@ updates:
     commit-message:
       prefix: "build"
     # graphql 17 requires Node ^22 || ^24 || ^25 || >=26. graphql is a RUNTIME dependency here
-    # (graphql-ws peer) and CI runs Node 20, as does the PHP server's js-client-tests consumer
-    # of this package — same decision as the TS SDK. Minor/patch graphql updates still proposed.
+    # (graphql-ws peer). The floor is now engines.node ">=22.12.0", but adopting the major is a
+    # deliberate release of its own — same decision as the TS SDK. Minor/patch graphql updates
+    # still proposed.
     # eslint 10: neostandard (the lint baseline in eslint.config.js) declares peer eslint ^9.0.0
     # and has no eslint-10 release; npm install ERESOLVEs. Drop this entry when neostandard does.
     ignore:

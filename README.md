@@ -9,6 +9,8 @@ This is the official Javascript / NodeJS implementation of the Knish.IO client S
 
 ## Installation
 
+The SDK needs Node.js 22.12 or newer.
+
 The SDK can be installed via either of the following:
 
 1. `yarn add @wishknish/knishio-client-js`
