@@ -56,7 +56,7 @@ jobs:
           echo "OK: no credential in .git/config"
 
       - name: Setup Node 22
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '22'
           # setup-node v5 turns package-manager caching ON by default (v4 did not), and it
@@ -189,7 +189,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node 22
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '22'
           # setup-node v5 turns package-manager caching ON by default (v4 did not), and it
@@ -228,7 +228,7 @@ jobs:
         run: cat sbom-out/paths.env >> "$GITHUB_ENV"
 
       - name: OSV scan
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932  # v2.7.1
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428  # v2.8.1
         with:
           scan-args: |-
             -L
