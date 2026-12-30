@@ -86,6 +86,16 @@ export default class ResponseProposeMolecule extends Response {
   }
 
   /**
+   * What KnishIOClient.resubmit() needs to send a rejected molecule again, in case the reason was
+   * temporary. It contains a recovery secret: store it like a credential.
+   *
+   * @return {object|null} null unless the molecule was rejected
+   */
+  handle () {
+    return this.status() === 'rejected' ? this.query().$__attempt : null
+  }
+
+  /**
    * Returns the client molecule
    */
   clientMolecule () {

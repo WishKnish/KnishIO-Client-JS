@@ -110,7 +110,8 @@ describe('client-level OTS version', () => {
   const addressV1 = Wallet.generateAddress(keyV1)
   const addressV2 = Wallet.generateAddress(keyV2)
   const unrelated = 'c'.repeat(64)
-  const ledgerWallet = address => new Wallet({ secret: null, token: 'USER', position, address })
+  const { bundle } = new Wallet({ secret, token: 'USER', position })
+  const ledgerWallet = (address, at = position) => new Wallet({ secret: null, bundle, token: 'USER', position: at, address })
   const clientAt = (otsVersion) => {
     const client = new KnishIOClient({ uri: 'http://127.0.0.1:9/graphql', cellSlug: 'ots-v2', logging: false, otsVersion })
     client.setSecret(secret)
@@ -120,6 +121,11 @@ describe('client-level OTS version', () => {
   const addressAt = (token, atPosition, otsVersion) => Wallet.generateAddress(Wallet.generateKey({ secret, token, position: atPosition, otsVersion }))
   const continuIdAtom = molecule => molecule.atoms.find(atom => atom.isotope === 'I')
   const accepted = () => ({ success: () => true, reason: () => null, payload: () => null, token: () => 't', expiresAt: () => 0, pubKey: () => null, encrypt: () => false })
+  // A ContinuID wallet for one test to sign with: a position signs only once in a process
+  const freshHead = (otsVersion) => {
+    const at = Wallet.generatePosition()
+    return ledgerWallet(addressAt('USER', at, otsVersion), at)
+  }
   // The signed molecules the client proposes: through executeQuery (createMeta, transferToken) and
   // the login's own query.execute
   const proposals = (client) => {
@@ -196,11 +202,12 @@ describe('client-level OTS version', () => {
 
   test('a v2 client signing in from a v1 ContinuID pointer registers a v2 head', async () => {
     const client = clientAt(2)
-    continuIdReturns(client, ledgerWallet(addressV1))
+    const pointer = freshHead(1)
+    continuIdReturns(client, pointer)
     const molecules = proposals(client)
     await client.requestProfileAuthToken({ secret, encrypt: false })
     expect(molecules).toHaveLength(1)
-    expect(molecules[0].atoms[0].walletAddress).toBe(addressV1)
+    expect(molecules[0].atoms[0].walletAddress).toBe(pointer.address)
     const head = continuIdAtom(molecules[0])
     expect(head.walletAddress).toBe(addressAt('USER', head.position, 2))
     expect(client.getAuthToken().getWallet().otsVersion).toBe(1)
@@ -208,20 +215,22 @@ describe('client-level OTS version', () => {
 
   test('a v2 client signing from a v1 ContinuID head registers a v2 head', async () => {
     const client = clientAt(2)
-    continuIdReturns(client, ledgerWallet(addressV1))
+    const signer = freshHead(1)
+    continuIdReturns(client, signer)
     const molecules = proposals(client)
     await client.createMeta({ metaType: 'ots', metaId: 'migrate', meta: { k: 'v' } })
-    expect(molecules[0].atoms[0].walletAddress).toBe(addressV1)
+    expect(molecules[0].atoms[0].walletAddress).toBe(signer.address)
     const head = continuIdAtom(molecules[0])
     expect(head.walletAddress).toBe(addressAt('USER', head.position, 2))
   })
 
   test('a v1 client signing from a v2 ContinuID head keeps a v2 head', async () => {
     const client = clientAt(1)
-    continuIdReturns(client, ledgerWallet(addressV2))
+    const signer = freshHead(2)
+    continuIdReturns(client, signer)
     const molecules = proposals(client)
     await client.createMeta({ metaType: 'ots', metaId: 'keep', meta: { k: 'v' } })
-    expect(molecules[0].atoms[0].walletAddress).toBe(addressV2)
+    expect(molecules[0].atoms[0].walletAddress).toBe(signer.address)
     const head = continuIdAtom(molecules[0])
     expect(head.walletAddress).toBe(addressAt('USER', head.position, 2))
   })

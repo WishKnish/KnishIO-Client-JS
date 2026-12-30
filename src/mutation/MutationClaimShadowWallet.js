@@ -74,8 +74,7 @@ export default class MutationClaimShadowWallet extends MutationProposeMolecule {
     })
 
     this.$__molecule.initShadowWalletClaim(wallet)
-    this.$__molecule.sign({})
-    this.$__molecule.check()
+    this.$__molecule.signChecked()
   }
 
   /**

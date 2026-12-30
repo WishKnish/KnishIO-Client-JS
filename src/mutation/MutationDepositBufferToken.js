@@ -65,7 +65,6 @@ export default class MutationDepositBufferToken extends MutationProposeMolecule 
       amount,
       tradeRates
     })
-    this.$__molecule.sign({})
-    this.$__molecule.check(this.$__molecule.sourceWallet)
+    this.$__molecule.signChecked({ senderWallet: this.$__molecule.sourceWallet })
   }
 }

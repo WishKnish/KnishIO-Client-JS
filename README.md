@@ -38,7 +38,7 @@ Backend: `@noble/post-quantum`; a loaded kcore 0.3.0+ binding takes over. Specif
 
 ### Thread safety
 
-SDK calls, kcore included, run synchronously on the calling thread; kcore starts no threads of its own. For multi-core throughput, spread independent work (signing or verifying many molecules) across `worker_threads` or several processes. Each isolate loads kcore independently, and loading it in many workers at once is safe.
+SDK calls, kcore included, run synchronously on the calling thread; kcore starts no threads of its own. For multi-core throughput, spread independent work (signing or verifying many molecules) across `worker_threads` or several processes. Each isolate loads kcore independently, and loading it in many workers at once is safe. Let only one worker or process sign for an identity: they do not know what the others have signed (see [Writes](#writes-order-cancellation-and-unknown-outcomes)).
 
 ## Basic Usage
 
@@ -78,6 +78,10 @@ This document will explain both ways.
    ```
 
    (**Note:** The `seed` parameter can be a salted combination of username + password, a biometric hash, an existing user identifier from an external authentication process, for example)
+
+   If the validator names a ContinuID wallet that your secret does not derive, the login throws a
+   `WalletCredentialException` and sends nothing. Check that the secret and the node belong together:
+   such a session could not write anyway.
 
 4. Begin using `client` to trigger commands described below...
 
@@ -367,6 +371,91 @@ For more granular control, you can work directly with Molecules:
   ```javascript
   const result = await client.executeQuery(myQueryOrMutation, variables);
   ```
+
+- Build, sign and send a custom Molecule while other writes may be running. Everything inside
+  `runExclusive` happens without another write of the same identity in between; `await` each step,
+  and use `session` rather than `client`:
+  ```javascript
+  const response = await client.runExclusive(async session => {
+    const molecule = await session.createMolecule();
+    molecule.initMeta({ metaType: 'Pokemon', metaId: 'Charizard', meta: { type: 'fire' } });
+    molecule.sign();
+    const mutation = await session.createMoleculeMutation({
+      mutationClass: MutationProposeMolecule,
+      molecule
+    });
+    return session.executeQuery(mutation);
+  });
+  ```
+
+## Writes: Order, Cancellation and Unknown Outcomes
+
+Each identity signs its molecules one after another, because every molecule continues from the
+wallet the previous one registered. The client takes care of this for all calls in one process;
+several processes writing for the same identity need to coordinate themselves.
+
+Methods that write accept a `signal`. Aborting it before the molecule is signed cancels the call.
+Once the molecule was sent, its fate is up to the validator.
+
+A signed molecule is sent exactly once. If no verdict comes back, the call throws an
+`UnknownOutcomeException`: the write may or may not be on the ledger. Do not simply repeat it.
+
+```javascript
+import { UnknownOutcomeException } from '@wishknish/knishio-client-js'
+
+try {
+  await client.createMeta({ metaType: 'Pokemon', metaId: 'Charizard', meta: { type: 'fire' } })
+} catch (error) {
+  if (!(error instanceof UnknownOutcomeException)) throw error
+
+  // Contains a recovery secret: store it like a credential, and never log it
+  const { handle } = error
+  const { status, reason } = await client.resolveOutcome(handle)
+  // 'accepted' or 'rejected': decided, carry on. Writing goes on from the validator's new head
+  // 'pending': ask again later
+  // 'unknown': no answer, which is not a rejection. client.resubmit(handle) sends the same molecule again
+}
+```
+
+`resolveOutcome` needs no session, so it also works when a login got lost. As long as the outcome of a
+login is unknown, no client in this process logs that identity in by itself. Resolve the login; calling
+`requestAuthToken` yourself also works, but the lost login stops the next automatic one until it is
+resolved.
+
+A signing key works once. The clients in one process share a record of every position they signed at,
+which lasts as long as the process. None of them signs another molecule at a recorded position, however
+that is spelled (upper case or leading zeros give the same key), and whether
+the first was accepted, lost, rejected, refused with an HTTP 4xx or never sent. Changing the node, the
+cell or the identity does not clear the record, and a node that names an outdated ContinuID wallet
+changes nothing either. If an earlier molecule may still need you, writes and logins throw an
+`UnknownOutcomeException` for it, whose `outcome` is `'unknown'`, `'rejected'`, `'refused'` or
+`'unsent'`; if it was accepted, they throw an `InvalidResponseException`. Writing goes on as soon as the
+validator names a new wallet.
+
+After a rejection the validator normally names a new wallet by itself. If it does not, and the reason
+was temporary (the validator was catching up, had stopped storing, or the cell was inactive), send the
+same molecule again with `client.resubmit(response.handle())`. Otherwise this process cannot use the
+position again. For a rejected login the handle is on the `AuthorizationRejectedException`.
+
+A molecule that was refused with an HTTP 4xx (a rate limit or an ended session, for example), or that
+was signed but could not be sent (the node is unreachable, or you cancelled the call at that moment),
+throws an ordinary exception that has a `handle` too. Send that same molecule with
+`client.resubmit(error.handle)` once the node can take it: a changed one cannot take its place. Without
+a `handle`, nothing was signed and you can simply try again.
+
+**What the record does not cover.** It is in memory and belongs to one process, and within that to one
+thread: other processes, `worker_threads` and browser tabs have their own, and a restart begins with an
+empty one. Store the handle of an unfinished molecule, and after a restart pass it to `resolveOutcome`
+or `resubmit` before writing or logging in: it counts from that moment. The client learns of a molecule
+you signed without it, for example with `new Molecule().sign()`, only when you send that molecule
+through the client.
+
+`resubmit` also works after the session has expired or the program was restarted: call `setSecret`,
+and `switchEncryption(true)` if the session was encrypted. The client then signs in just for this one
+call. If the validator has ended a session the client still believed in, a write or the first
+`resubmit` fails with HTTP 401; call `resubmit` again.
+
+The recovery secret is only sent over https, to the local machine or inside an encrypted session.
 
 ## The Hard Way: DIY Everything
 

@@ -55,6 +55,7 @@ import {
   generateBatchId,
   generateBundleHash,
   generateSecret,
+  keyNumber,
   shake256
 } from './libraries/crypto.js'
 import TokenUnit from './TokenUnit.js'
@@ -323,16 +324,9 @@ export default class Wallet {
       throw new WalletCredentialException('Wallet::generateKey() - Position is required!')
     }
 
-    // Normalize non-hex secret via SHAKE256 (matching Rust/Kotlin behavior)
-    const secretHex = isHex(secret) ? secret : shake256(secret, 1024)
-    // Normalize non-hex position via SHAKE256
-    const positionHex = isHex(position) ? position : shake256(position, 256)
-
-    // Converting secret to bigInt
-    const bigIntSecret = BigInt(`0x${ secretHex }`)
-
-    // Adding new position to the user secret to produce the indexed key
-    const indexedKey = bigIntSecret + BigInt(`0x${ positionHex }`)
+    // Adding new position to the user secret to produce the indexed key. Text that is not
+    // hexadecimal goes through SHAKE256 first (matching Rust/Kotlin behavior)
+    const indexedKey = keyNumber(secret, 1024) + keyNumber(position, 256)
 
     // Hashing the indexed key to produce the intermediate key
     const intermediateKeySponge = new JsSHA('SHAKE256', 'TEXT')

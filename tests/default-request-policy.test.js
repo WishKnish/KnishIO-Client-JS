@@ -10,12 +10,11 @@
  *   2. A client-level defaultRequestPolicy lets a server/sync client opt every
  *      read into 'network-only' without passing it on each call.
  *
- * CRITICAL: the wrapper forwards ONLY requestPolicy, never the whole context.
- * urql REPLACES (not merges) the client-level fetchOptions with a per-call
- * context.fetchOptions; forwarding context.fetchOptions would drop the
+ * CRITICAL: the wrapper never forwards the whole context. urql REPLACES (not merges) the
+ * client-level fetchOptions with a per-call context.fetchOptions; forwarding it would drop the
  * X-Auth-Token header set in createUrqlClient and break auth.
  */
-import { describe, test, expect, jest } from '@jest/globals'
+import { describe, test, expect, jest, afterEach } from '@jest/globals'
 import KnishIOClient from '../src/KnishIOClient'
 import UrqlClientWrapper from '../src/libraries/urql/UrqlClientWrapper'
 import QueryContinuId from '../src/query/QueryContinuId'
@@ -79,30 +78,41 @@ describe('UrqlClientWrapper context forwarding (auth-safety + abort wiring)', ()
     return { wrapper, query, mutation }
   }
 
-  test('with a per-query signal: forwards requestPolicy + RE-SUPPLIES X-Auth-Token + an AbortSignal', async () => {
-    const { wrapper, query } = wrapperWithSpy()
-    const ac = new AbortController()
-    await wrapper.query({
-      query: 'gqlA',
-      variables: { x: 1 },
-      context: { fetchOptions: { signal: ac.signal }, requestPolicy: 'network-only' }
-    })
-    const [, , opts] = query.mock.calls[0]
-    expect(opts.requestPolicy).toBe('network-only')
-    // auth-safety invariant: whenever fetchOptions IS forwarded, it MUST carry
-    // the auth header (urql replaces, not merges — forwarding without it 401s).
-    expect(opts.fetchOptions.headers['X-Auth-Token']).toBe('tok-123')
-    expect(opts.fetchOptions.signal).toBeInstanceOf(AbortSignal)
+  /** A wrapper whose requests stay pending until their fetch signal aborts. */
+  function pendingWrapper () {
+    const sent = []
+    globalThis.fetch = jest.fn((input, init) => new Promise((resolve, reject) => {
+      sent.push(init)
+      init.signal.addEventListener('abort', () => reject(init.signal.reason))
+    }))
+    const wrapper = new UrqlClientWrapper({ serverUri: testUri })
+    wrapper.$__authToken = 'tok-123'
+    return { wrapper, sent }
+  }
+
+  const originalFetch = globalThis.fetch
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch
   })
 
-  test('the forwarded signal aborts when the per-query signal aborts', async () => {
-    const { wrapper, query } = wrapperWithSpy()
+  // What counts is the signal and the headers that reach fetch: urql replaces the signal it is given
+  test.each([
+    ['query', wrapper => request => wrapper.query({ query: 'query { ok }', ...request })],
+    ['mutate', wrapper => request => wrapper.mutate({ mutation: 'mutation { ok }', ...request })]
+  ])('%s with a signal sends X-Auth-Token and aborts the fetch with the signal', async (_, send) => {
+    const { wrapper, sent } = pendingWrapper()
     const ac = new AbortController()
-    await wrapper.query({ query: 'gqlB', variables: {}, context: { fetchOptions: { signal: ac.signal } } })
-    const [, , opts] = query.mock.calls[0]
-    expect(opts.fetchOptions.signal.aborted).toBe(false)
+    const request = send(wrapper)({ variables: {}, context: { fetchOptions: { signal: ac.signal } } })
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0].headers['x-auth-token']).toBe('tok-123')
+    expect(sent[0].signal.aborted).toBe(false)
+
     ac.abort()
-    expect(opts.fetchOptions.signal.aborted).toBe(true)
+    await expect(request).rejects.toHaveProperty('name', 'AbortError')
+    expect(sent[0].signal.aborted).toBe(true)
   })
 
   test('no signal, requestPolicy set: forwards {requestPolicy} only (client-level fetchOptions used)', async () => {
@@ -117,10 +127,9 @@ describe('UrqlClientWrapper context forwarding (auth-safety + abort wiring)', ()
     expect(query).toHaveBeenCalledWith('gqlD', {}, undefined)
   })
 
-  test('mutate also re-supplies X-Auth-Token when a signal is present', async () => {
+  test('mutate forwards requestPolicy and re-supplies X-Auth-Token', async () => {
     const { wrapper, mutation } = wrapperWithSpy()
-    const ac = new AbortController()
-    await wrapper.mutate({ mutation: 'mutA', variables: {}, context: { fetchOptions: { signal: ac.signal }, requestPolicy: 'network-only' } })
+    await wrapper.mutate({ mutation: 'mutA', variables: {}, context: { requestPolicy: 'network-only' } })
     const [, , opts] = mutation.mock.calls[0]
     expect(opts.requestPolicy).toBe('network-only')
     expect(opts.fetchOptions.headers['X-Auth-Token']).toBe('tok-123')

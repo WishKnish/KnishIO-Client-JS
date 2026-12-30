@@ -18,6 +18,8 @@ import { generateSecret } from '../src'
  * it, and encrypts the response back to that pubkey, which the client decrypts. The transport is
  * transparent → the encrypted result must match the plaintext baseline.
  */
+// CIPHERHASH_BALANCE_TOKEN names a token that does not exist to prove that the first test fails then.
+const balanceToken = process.env.CIPHERHASH_BALANCE_TOKEN || 'USER'
 const testUrl = process.env.CIPHERHASH_TEST_URL || 'http://localhost:8081/graphql'
 const runCipherHash = !!process.env.CIPHERHASH_TEST_URL
 const describeCipherHash = runCipherHash ? describe : describe.skip
@@ -47,16 +49,24 @@ describeCipherHash('CipherHash live ML-KEM round-trip (PQ Phase E)', () => {
     // Encrypted round-trip: the validator ML-KEM-decrypts the request, executes it, and encrypts
     // the response back to the client's ML-KEM pubkey, which the client decrypts.
     client.switchEncryption(true)
-    const encResp = await client.queryBalance({ token: 'USER' })
+    const encResp = await client.queryBalance({ token: balanceToken })
 
     // Plaintext baseline of the SAME wallet on the SAME authed session — only the transport differs.
     client.switchEncryption(false)
-    const plainResp = await client.queryBalance({ token: 'USER' })
+    const plainResp = await client.queryBalance({ token: balanceToken })
+
+    // Two empty replies would also be equal: both must carry the wallet this session registered.
+    for (const response of [encResp, plainResp]) {
+      expect(response.success()).toBe(true)
+      expect(response.payload()).not.toBeNull()
+      expect(response.payload().address).toMatch(/^[0-9a-f]{64}$/)
+      expect(response.payload().position).toMatch(/^[0-9a-f]{64}$/)
+    }
+    expect(encResp.payload().address).toBe(plainResp.payload().address)
 
     // The PQ transport must be transparent: not just a non-error response, but the SAME data.
     // toEqual is order-insensitive (the encrypted path's data comes back with alphabetically-sorted
     // keys from the validator's serde re-serialization; the values are identical).
-    expect(encResp.success()).toBe(plainResp.success())
     expect(encResp.data()).toEqual(plainResp.data())
   }, 60000)
 
@@ -74,7 +84,7 @@ describeCipherHash('CipherHash live ML-KEM round-trip (PQ Phase E)', () => {
 
     // The encrypted transport still works for this session.
     const encResp = await client.queryBalance({ token: 'USER' })
-    expect(encResp.data()).not.toBeNull()
+    expect(encResp.payload()?.address).toMatch(/^[0-9a-f]{64}$/)
 
     // Dropping to plaintext on the same session is the silent downgrade the validator refuses.
     client.switchEncryption(false)

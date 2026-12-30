@@ -68,6 +68,8 @@ import TransferRemainderException from './TransferRemainderException.js'
 import TransferToSelfException from './TransferToSelfException.js'
 import TransferUnbalancedException from './TransferUnbalancedException.js'
 import UnauthenticatedException from './UnauthenticatedException.js'
+import UnknownOutcomeException from './UnknownOutcomeException.js'
+import WalletCredentialException from './WalletCredentialException.js'
 import WalletShadowException from './WalletShadowException.js'
 import WrongTokenTypeException from './WrongTokenTypeException.js'
 import SecretStorageException from './SecretStorageException.js'
@@ -96,6 +98,8 @@ export {
   TransferToSelfException,
   TransferUnbalancedException,
   UnauthenticatedException,
+  UnknownOutcomeException,
+  WalletCredentialException,
   WalletShadowException,
   SecretStorageException,
   WrongTokenTypeException

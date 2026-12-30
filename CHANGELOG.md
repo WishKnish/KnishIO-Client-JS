@@ -25,12 +25,84 @@ detail, the entry says so instead of guessing.
 - `CheckMolecule.verifyFromServerData(moleculeData, { expectedSignerAddress })`: verifies only if
   the signing wallet address (`atoms[0].walletAddress`, the address the signature binds) equals the
   expected one. The molecule's bundle is not signed, so it is not an option.
+- `UnknownOutcomeException`: a write or login that may have reached the validator without a verdict
+  coming back (lost connection, deadline, cancellation after sending, HTTP 408, 5xx or another
+  unexpected status, unreadable reply, GraphQL errors, "Molecule with this hash already exists")
+  throws this instead of looking like a failure or a rejection. It carries `molecularHash` and
+  `handle`, which holds everything needed to recover the molecule. Store the handle like a
+  credential; printing the exception does not show it.
+- `KnishIOClient.resolveOutcome(handle)` asks the validator what became of such a molecule and
+  returns `{ molecularHash, status, reason }` with status `accepted`, `rejected`, `pending` or
+  `unknown`. It needs no session and never logs in, signs or submits. Validators without recovery
+  support are asked for the status alone if the client has a session, otherwise the answer is `unknown`.
+- `KnishIOClient.resubmit(handle)` sends the identical signed molecule once more. Without a valid
+  session it first signs in, for this call only, from a wallet the lost molecule cannot have used.
+- `KnishIOClient.runExclusive(work, { signal })` builds, signs and sends custom molecules without
+  another write of the same identity getting in between.
+- Every method that signs a molecule accepts a `signal` (`AbortSignal`). Aborting it before the
+  molecule is signed cancels the call without signing or sending anything.
+- `requestTimeout` option of `KnishIOClient` (milliseconds, 60000 by default).
 
 ### Changed
 
+- Writes of one identity run one after another within a process, across cells and clients; other
+  identities are not held up. Overlapping writes used to sign from the same position, so that one
+  of them was rejected.
+- An expired or missing login is renewed once for all waiting calls, and before a write chooses
+  what to sign with. Queries wait for the login that the client starts in the background.
+- A cancelled query rejects with an `AbortError`.
+- A reply with a status other than 2xx is an error (`HTTP <status>: <message>`) whatever its body says.
+- A login throws `WalletCredentialException`, and signs and sends nothing, when the validator names a
+  ContinuID wallet that the secret does not derive under OTS version 1 or 2. It used to continue from
+  a fresh AUTH wallet, which gave a session that could not write. An AUTH wallet is now used only for
+  a first login, or once after the ledger rejected a login signed from the ContinuID wallet.
+  `WalletCredentialException` is exported.
+- No request follows a redirect, so tokens and signed molecules stay with the configured node.
+- `setUri()` to another node stops the subscriptions and drops the socket endpoint unless that is on
+  the new node. Call `setSocketUri()` afterwards to subscribe there. Before, the old socket could
+  receive the auth token of the new node.
+- After a molecule you built and sent yourself, the next write reads the ContinuID head again.
+- After switching to another identity the client no longer uses the login of the previous one. An
+  auth token is sent only to the endpoint that issued it.
+- `ResponseContinuId.payload()` throws `InvalidResponseException` for an answer that is neither a
+  wallet nor null.
 - Subscriptions are refused while encryption is on: they travel over the WebSocket without the
   CipherHash envelope. `UrqlClientWrapper.subscribe` throws `CodeException` unless the client is
   built with `allowPlaintextSubscriptions: true`. Clients without encryption are unaffected.
+
+### Fixed
+
+- A failed or malformed ContinuID read is never taken for a new identity: nothing is signed unless
+  the validator returned a usable USER wallet or an explicit null. This includes logins, which used
+  to sign from a fresh AUTH wallet when the validator returned a wallet of another token.
+- Within one process, clients sign only one molecule at a position. The clients share a record of the
+  positions they signed at, which lasts as long as the process and survives a change of node, cell or
+  identity. It counts whether the first molecule was accepted, rejected, refused with an HTTP 4xx,
+  never sent, or its outcome is unknown. Writes and logins throw `UnknownOutcomeException` for an
+  unfinished one (`outcome` says which case it is) until the validator names a new ContinuID wallet.
+  Before, a write after a rate limit, an ended session or a failed connection could sign a second
+  molecule with the same one-time key. Other processes, `worker_threads` and a restarted program do
+  not share the record, and a molecule you sign outside a client counts only once you send it.
+- While the outcome of a login is unknown, no client in the process logs that identity in by itself.
+- The response to a rejected molecule has `handle()`, and the exception of a rejected login has
+  `handle`. If the reason was temporary, pass it to `resubmit()`.
+- An exception that kept a signed molecule from being sent, or an HTTP 4xx answer to it, has a
+  `handle`. Pass it to `resubmit()`, which is the way on in both cases.
+- A molecule from `createMolecule()` cannot be signed again after it was changed.
+- Invalid input (amounts, metadata, policies, rules) is refused before the molecule is signed, so it
+  does not use up a signing position.
+- A pointer-signed login is not retried from an AUTH wallet unless the first one was rejected.
+- With several nodes configured, a subscription authenticates with the token of the node its socket
+  is on, also when it reconnects.
+- A verdict on a proposed molecule counts even if the reply also reports GraphQL errors.
+- When the validator answers HTTP 401 because it has ended a session, the client drops that login and
+  the next read or `resubmit()` signs in again. It used to keep sending the dead token until its
+  expiry time.
+- The 60-second deadline, `cancelQuery` and `cancelAllQueries` now end the request and close its
+  connection. Previously they had no effect.
+- Each subscription handle stops its own stream. Subscriptions without an operation name shared one
+  handle, so stopping the first stopped the second and left the first running.
+- The log no longer contains the auth token.
 
 ## [1.8.0] — 2026-12-07
 

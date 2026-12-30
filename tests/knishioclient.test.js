@@ -26,9 +26,11 @@ import MutationRequestAuthorization from '../src/mutation/MutationRequestAuthori
 import ResponseRequestAuthorization from '../src/response/ResponseRequestAuthorization'
 import ResponseContinuId from '../src/response/ResponseContinuId'
 import AuthorizationRejectedException from '../src/exception/AuthorizationRejectedException'
+import WalletCredentialException from '../src/exception/WalletCredentialException'
 import WalletShadowException from '../src/exception/WalletShadowException'
 
-const testUri = process.env.KNISHIO_TEST_URI || 'https://eteplitsky.testnet.knish.io:443/graphql'
+// Without a server the unit tests must not reach one: nothing answers here
+const testUri = process.env.KNISHIO_TEST_URI || 'http://127.0.0.1:9/graphql'
 const testCell = 'TESTCELL'
 const unitSecret = generateSecret()
 const integrationSecret = generateSecret()
@@ -99,7 +101,8 @@ describe('KnishIOClient - Unit', () => {
   // registered. The next molecule must be signed from the ContinuID pointer.
   test('signs the first molecule after profile auth from the ContinuID pointer, not the auth remainder', async () => {
     const client = knishIOClientInstance
-    const continuIdPosition = Wallet.generatePosition()
+    // The login uses up the key at the first pointer; the ledger names another one afterwards
+    let continuIdPosition = Wallet.generatePosition()
 
     const executeSpy = jest.spyOn(MutationRequestAuthorization.prototype, 'execute')
       .mockImplementation(async function () {
@@ -153,6 +156,7 @@ describe('KnishIOClient - Unit', () => {
     try {
       await client.requestProfileAuthToken({ secret: unitSecret, encrypt: false })
       const authRemainderPosition = client.getRemainderWallet().position
+      continuIdPosition = Wallet.generatePosition()
       queryContinuIdSpy.mockClear()
 
       const molecule = await client.createMolecule({})
@@ -284,12 +288,35 @@ describe('KnishIOClient - profile re-login from the ContinuID pointer', () => {
     expect(authWallet.position).toBe(position)
   })
 
-  test.each([
-    ['no pointer', () => null],
-    ['a non-USER wallet', () => userPointer(Wallet.generatePosition(), { tokenSlug: 'AUTH' })],
-    ['a pointer whose address the secret does not derive', () => userPointer(Wallet.generatePosition(), { address: 'f'.repeat(64) })]
-  ])('signs from a fresh AUTH wallet when ContinuID returns %s', async (_, continuId) => {
-    stubContinuId(continuId())
+  test.each([[1, 1], [1, 2], [2, 1], [2, 2]])('a client at OTS version %i signs in from a pointer derived at version %i', async (clientVersion, pointerVersion) => {
+    const position = Wallet.generatePosition()
+    const { address } = new Wallet({ secret, token: 'USER', position, otsVersion: pointerVersion })
+    client.setOtsVersion(clientVersion)
+    stubContinuId(userPointer(position, { address }))
+    stubAuthorization(true)
+
+    await client.requestAuthToken({ secret, encrypt: false })
+
+    expect(proposals).toHaveLength(1)
+    expect(proposals[0].atoms[0].walletAddress).toBe(address)
+    expect(client.getAuthToken().getWallet().otsVersion).toBe(pointerVersion)
+  })
+
+  test('signs nothing when the secret does not derive the pointer address', async () => {
+    stubContinuId(userPointer(Wallet.generatePosition(), { address: 'f'.repeat(64) }))
+    stubAuthorization(true)
+    const sign = jest.spyOn(Molecule.prototype, 'sign')
+    spies.push(sign)
+
+    await expect(client.requestAuthToken({ secret, encrypt: false })).rejects.toThrow(WalletCredentialException)
+
+    expect(sign).not.toHaveBeenCalled()
+    expect(proposals).toHaveLength(0)
+    expect(client.getAuthToken()).toBeUndefined()
+  })
+
+  test('signs from a fresh AUTH wallet when there is no pointer', async () => {
+    stubContinuId(null)
     stubAuthorization(true)
 
     await client.requestAuthToken({ secret, encrypt: false })
@@ -297,6 +324,14 @@ describe('KnishIOClient - profile re-login from the ContinuID pointer', () => {
     expect(proposals).toHaveLength(1)
     expect(proposals[0].atoms[0].token).toBe('AUTH')
     expect(client.getAuthToken().getWallet().token).toBe('AUTH')
+  })
+
+  test('signs nothing when ContinuID returns a non-USER wallet', async () => {
+    stubContinuId(userPointer(Wallet.generatePosition(), { tokenSlug: 'AUTH' }))
+    stubAuthorization(true)
+
+    await expect(client.requestAuthToken({ secret, encrypt: false })).rejects.toThrow('unusable ContinuID wallet')
+    expect(proposals).toHaveLength(0)
   })
 
   test('falls back to an AUTH login once when the pointer-signed login is rejected', async () => {
@@ -322,14 +357,19 @@ describe('KnishIOClient - profile re-login from the ContinuID pointer', () => {
   })
 
   test('clears the in-progress flag after a rejected login so client() authorizes again', async () => {
-    const position = Wallet.generatePosition()
-    stubContinuId(userPointer(position))
+    stubContinuId(userPointer(Wallet.generatePosition()))
     stubAuthorization(false, false, true)
 
     await expect(client.requestAuthToken({ secret, encrypt: false }))
       .rejects.toThrow(AuthorizationRejectedException)
     expect(client.$__authInProcess).toBe(false)
 
+    // The rejected login used up its key; the validator has moved the pointer
+    const position = Wallet.generatePosition()
+    spies.pop().mockRestore()
+    spies.pop().mockRestore()
+    stubContinuId(userPointer(position))
+    stubAuthorization(false, false, true)
     const login = jest.spyOn(client, 'requestAuthToken')
     spies.push(login)
     client.client()

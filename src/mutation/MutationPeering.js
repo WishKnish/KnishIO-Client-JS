@@ -63,8 +63,7 @@ export default class MutationPeering extends MutationProposeMolecule {
     this.$__molecule.initPeering({
       host
     })
-    this.$__molecule.sign({})
-    this.$__molecule.check()
+    this.$__molecule.signChecked()
   }
 
   /**

@@ -46,7 +46,6 @@ Please visit https://github.com/WishKnish/KnishIO-Client-JS for information.
 License: https://github.com/WishKnish/KnishIO-Client-JS/blob/master/LICENSE
 */
 import Query from '../query/Query.js'
-import Response from '../response/Response.js'
 
 /**
  * Base class used to construct various GraphQL mutations
@@ -81,28 +80,14 @@ export default class Mutation extends Query {
       ...this.createQueryContext()
     }
 
-    try {
-      const mutationParams = {
-        ...this.$__request,
-        context: mergedContext
-      }
-      const response = await this.client.mutate(mutationParams)
+    const response = await this.client.mutate({
+      ...this.$__request,
+      context: mergedContext
+    })
 
-      this.$__response = await this.createResponseRaw(response)
+    this.$__response = await this.createResponseRaw(response)
 
-      return this.$__response
-    } catch (error) {
-      if (error.name === 'AbortError') {
-        this.knishIOClient.log('warn', 'Mutation was cancelled')
-        // You might want to create a custom response for cancelled mutations
-        return new Response({
-          query: this,
-          json: { data: null, errors: [{ message: 'Mutation was cancelled' }] }
-        })
-      } else {
-        throw error
-      }
-    }
+    return this.$__response
   }
 
   createQueryContext () {

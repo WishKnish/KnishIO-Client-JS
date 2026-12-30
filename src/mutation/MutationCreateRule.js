@@ -71,8 +71,7 @@ export default class MutationCreateRule extends MutationProposeMolecule {
       rule,
       policy
     })
-    this.$__molecule.sign({})
-    this.$__molecule.check()
+    this.$__molecule.signChecked()
   }
 
   /**

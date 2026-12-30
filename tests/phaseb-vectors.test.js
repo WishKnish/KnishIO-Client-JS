@@ -229,7 +229,9 @@ describe('pre-submit molecule check', () => {
     const { client, secret } = stubClient()
     client.executeQuery.mockRestore()
     client.queryContinuId.mockRestore()
-    const mutate = jest.spyOn(client.client(), 'mutate').mockResolvedValue({ data: { ProposeMolecule: { status: 'rejected' } } })
+    const mutate = jest.spyOn(client.client(), 'mutate').mockImplementation(async ({ variables }) => ({
+      data: { ProposeMolecule: { molecularHash: variables.molecule.molecularHash, status: 'rejected' } }
+    }))
 
     const molecule = new Molecule({ secret, bundle: client.getBundle(), sourceWallet: new Wallet({ secret }), cellSlug: 'vectors' })
     molecule.initMeta({ meta: { name: 'x' }, metaType: 'AppAsset', metaId: 'asset-1' })

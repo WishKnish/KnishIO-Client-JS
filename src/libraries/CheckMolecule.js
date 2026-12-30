@@ -94,10 +94,11 @@ export default class CheckMolecule {
   /**
    *
    * @param molecule
+   * @param {boolean} isSigned - pass false to check the contents of a molecule before signing it
    */
-  constructor (molecule) {
+  constructor (molecule, { isSigned = true } = {}) {
     // No molecular hash?
-    if (molecule.molecularHash === null) {
+    if (isSigned && molecule.molecularHash === null) {
       throw new MolecularHashMissingException()
     }
 
@@ -124,7 +125,17 @@ export default class CheckMolecule {
   verify (senderWallet) {
     return this.molecularHash() &&
       this.ots() &&
-      this.batchId() &&
+      this.verifyContents(senderWallet)
+  }
+
+  /**
+   * Everything verify() checks except the molecular hash and the signature
+   *
+   * @param senderWallet
+   * @returns {false|*|boolean}
+   */
+  verifyContents (senderWallet) {
+    return this.batchId() &&
       this.continuId() &&
       this.isotopeM() &&
       this.isotopeT() &&

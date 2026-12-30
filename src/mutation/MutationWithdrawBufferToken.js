@@ -61,7 +61,6 @@ export default class MutationWithdrawBufferToken extends MutationProposeMolecule
     this.$__molecule.initWithdrawBuffer({
       recipients
     })
-    this.$__molecule.sign({})
-    this.$__molecule.check(this.$__molecule.sourceWallet)
+    this.$__molecule.signChecked({ senderWallet: this.$__molecule.sourceWallet })
   }
 }

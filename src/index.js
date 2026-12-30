@@ -213,6 +213,8 @@ export {
   TransferToSelfException,
   TransferUnbalancedException,
   UnauthenticatedException,
+  UnknownOutcomeException,
+  WalletCredentialException,
   WalletShadowException,
   SecretStorageException,
   WrongTokenTypeException

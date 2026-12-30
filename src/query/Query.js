@@ -135,27 +135,14 @@ export default class Query {
       ...this.createQueryContext()
     }
 
-    try {
-      const response = await this.client.query({
-        ...this.$__request,
-        context: mergedContext
-      })
+    const response = await this.client.query({
+      ...this.$__request,
+      context: mergedContext
+    })
 
-      this.$__response = await this.createResponseRaw(response)
+    this.$__response = await this.createResponseRaw(response)
 
-      return this.$__response
-    } catch (error) {
-      if (error.name === 'AbortError') {
-        this.knishIOClient.log('warn', 'Query was cancelled')
-        // You might want to create a custom response for cancelled queries
-        return new Response({
-          query: this,
-          json: { data: null, errors: [{ message: 'Query was cancelled' }] }
-        })
-      } else {
-        throw error
-      }
-    }
+    return this.$__response
   }
 
   /**

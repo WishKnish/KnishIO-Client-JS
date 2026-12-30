@@ -45,7 +45,7 @@ Please visit https://github.com/WishKnish/KnishIO-Client-JS for information.
 
 License: https://github.com/WishKnish/KnishIO-Client-JS/blob/master/LICENSE
  */
-import { randomString } from './strings.js'
+import { isHex, randomString } from './strings.js'
 import JsSHA from 'jssha'
 
 /**
@@ -79,6 +79,18 @@ export function generateBundleHash (secret, source = null) {
   const sponge = new JsSHA('SHAKE256', 'TEXT')
   sponge.update(secret)
   return sponge.getHash('HEX', { outputLen: 64 * 4 }) // 64 bytes = 512 bits
+}
+
+/**
+ * The number that the key derivation makes of a secret or a position: hexadecimal text by its value,
+ * whatever its case and leading zeros, and any other text by its hash
+ *
+ * @param {string} text
+ * @param {number} hashLength - in bits
+ * @return {bigint}
+ */
+export function keyNumber (text, hashLength) {
+  return BigInt(`0x${ isHex(text) ? text : shake256(text, hashLength) }`)
 }
 
 /**

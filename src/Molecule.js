@@ -1164,6 +1164,8 @@ export default class Molecule {
    * @param {boolean} compressed
    * @return {string|null}
    * @throws {AtomsMissingException}
+   * @throws {UnknownOutcomeException} when a client created this molecule and its key has already
+   *   signed another one
    */
   sign ({
     bundle = null,
@@ -1195,6 +1197,8 @@ export default class Molecule {
     if (!signingAtom.position) {
       throw new SignatureMalformedException('Signing wallet must have a position!')
     }
+    // Set by a KnishIOClient on the molecules it creates or fills
+    this.signingGuard?.beforeSigning(this)
 
     // Generate the private signing key for this molecule
     const key = Wallet.generateKey({
@@ -1238,8 +1242,26 @@ export default class Molecule {
       this.atoms[chunkCount].otsFragment = chunkedSignature[chunkCount]
       lastPosition = this.atoms[chunkCount].position
     }
+    this.signingGuard?.afterSigning(this)
 
     return lastPosition
+  }
+
+  /**
+   * Checks the contents, signs the molecule and checks the result. A key signs only once, so invalid
+   * input has to be found before it is used.
+   *
+   * @param {object} options
+   * @param {string|null} options.bundle
+   * @param {Wallet|null} options.senderWallet - the wallet a transfer takes its value from
+   */
+  signChecked ({
+    bundle = null,
+    senderWallet = null
+  } = {}) {
+    new CheckMolecule(this, { isSigned: false }).verifyContents(senderWallet)
+    this.sign({ bundle })
+    this.check(senderWallet)
   }
 
   /**
